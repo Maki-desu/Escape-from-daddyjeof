@@ -14,6 +14,12 @@ enum class GamePhase {
     ESCAPED,
 }
 
+enum class GraphicsQuality(val label: String, val maxWidthPx: Int) {
+    FAST("FAST", 640),
+    BALANCED("MED", 854),
+    HIGH("HIGH", 1280),
+}
+
 enum class Difficulty(
     @StringRes val labelRes: Int,
     val jeofPatrolSpeed: Float,
@@ -208,6 +214,7 @@ data class GameHudState(
     val closestCallMeters: Float = 99f,
     val soundMuted: Boolean = false,
     val lookSensitivity: Float = 1.0f,
+    val graphicsQuality: GraphicsQuality = GraphicsQuality.FAST,
     val statusFlashText: String? = null,
     val statusFlashIsPositive: Boolean = false,
     val customJeofUri: Uri? = null,
@@ -246,6 +253,7 @@ data class GameHudState(
             closestCallMeters == other.closestCallMeters &&
             soundMuted == other.soundMuted &&
             lookSensitivity == other.lookSensitivity &&
+            graphicsQuality == other.graphicsQuality &&
             statusFlashText == other.statusFlashText &&
             statusFlashIsPositive == other.statusFlashIsPositive &&
             customJeofUri == other.customJeofUri &&

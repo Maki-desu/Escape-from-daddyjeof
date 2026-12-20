@@ -44,6 +44,7 @@ class BackroomsRenderer(
     private var uCamPosLoc = 0
     private var uAlphaDiscardLoc = 0
     private var uTintLoc = 0
+    private var uDangerLoc = 0
 
     // Textures
     private var texWall = 0
@@ -122,6 +123,7 @@ class BackroomsRenderer(
         uCamPosLoc = GLES20.glGetUniformLocation(program, "uCamPos")
         uAlphaDiscardLoc = GLES20.glGetUniformLocation(program, "uAlphaDiscard")
         uTintLoc = GLES20.glGetUniformLocation(program, "uTint")
+        uDangerLoc = GLES20.glGetUniformLocation(program, "uDanger")
 
         // Static program uniforms set once
         GLES20.glUseProgram(program)
@@ -184,9 +186,9 @@ class BackroomsRenderer(
             builtMazeVersion = engine.maze.version
         }
 
-        // Throttle HUD updates to ~12Hz, or push immediately on meaningful transitions
+        // Throttle HUD updates to ~7Hz (instant push on phase/pickup/alert transitions)
         hudAccum += dt
-        if (hudAccum >= 0.085f || engine.consumeHudDirty()) {
+        if (hudAccum >= 0.14f || engine.consumeHudDirty()) {
             hudAccum = 0f
             onHudTick(engine.snapshotHud())
         }
@@ -214,8 +216,7 @@ class BackroomsRenderer(
         }
         val fogScale = 1.0f / (fogRange * fogRange)
 
-        GLES20.glClearColor(fogR * 0.45f, fogG * 0.45f, fogB * 0.45f, 1.0f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_COLOR_BUFFER_BIT)
 
         val camX: Float
         val camY: Float
@@ -261,23 +262,26 @@ class BackroomsRenderer(
         GLES20.glUniform3f(uCamPosLoc, camX, camY, camZ)
         GLES20.glUniform1f(uAlphaDiscardLoc, 0f)
         GLES20.glUniform3f(uTintLoc, 1f, 1f, 1f)
+        GLES20.glUniform1f(uDangerLoc, if (engine.phase == GamePhase.MENU) 0f else danger)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glEnableVertexAttribArray(aPositionLoc)
         GLES20.glEnableVertexAttribArray(aTexCoordLoc)
         GLES20.glEnableVertexAttribArray(aShadeLoc)
 
-        // Opaque pass: back-face cull ON, blending OFF (huge fill-rate win on low-end GPUs)
+        // Opaque pass: draw occluders (walls) first so hardware Early-Z skips hidden floor/ceiling pixels!
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
 
         drawVboBatch(wallVbo, wallVertCount, texWall)
         drawVboBatch(accentWallVbo, accentWallVertCount, texWallAccent)
-        drawVboBatch(floorVbo, floorVertCount, texFloor)
-        drawVboBatch(ceilingVbo, ceilingVertCount, texCeiling)
 
         GLES20.glUniform1f(uLightFactorLoc, if (engine.exitUnlocked) 1.42f else 0.94f)
         drawVboBatch(exitDoorVbo, exitDoorVertCount, if (engine.exitUnlocked) texExitOpen else texExitLocked)
+
+        GLES20.glUniform1f(uLightFactorLoc, lightLevel)
+        drawVboBatch(floorVbo, floorVertCount, texFloor)
+        drawVboBatch(ceilingVbo, ceilingVertCount, texCeiling)
 
         // Billboard pass: blending ON, cull OFF
         GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -625,13 +629,16 @@ class BackroomsRenderer(
             attribute float aShade;
             varying vec2 vTexCoord;
             varying vec3 vWorldPos;
+            varying vec3 vClipPos;
             varying float vShade;
             void main() {
                 vec4 worldPos = uModel * vec4(aPosition, 1.0);
                 vWorldPos = worldPos.xyz;
                 vTexCoord = aTexCoord;
                 vShade = aShade;
-                gl_Position = uMvp * worldPos;
+                vec4 clip = uMvp * worldPos;
+                vClipPos = clip.xyw;
+                gl_Position = clip;
             }
         """
 
@@ -644,8 +651,10 @@ class BackroomsRenderer(
             uniform vec3 uCamPos;
             uniform lowp float uAlphaDiscard;
             uniform lowp vec3 uTint;
+            uniform lowp float uDanger;
             varying vec2 vTexCoord;
             varying vec3 vWorldPos;
+            varying vec3 vClipPos;
             varying lowp float vShade;
             void main() {
                 lowp vec4 tex = texture2D(uTexture, vTexCoord);
@@ -656,7 +665,13 @@ class BackroomsRenderer(
                 lowp float fogFactor = fogBase * fogBase;
                 lowp float nearGlow = 1.0 + clamp(1.0 - distSq * 0.023, 0.0, 1.0) * 0.24;
                 lowp vec3 lit = tex.rgb * uTint * vShade * uLightFactor * nearGlow;
-                gl_FragColor = vec4(mix(uFogColor, lit, fogFactor), tex.a);
+                lowp vec3 col = mix(uFogColor, lit, fogFactor);
+                // Screen vignette + danger edge pulse baked right into shader (zero Compose overdraw!)
+                vec2 ndc = vClipPos.xy / max(vClipPos.z, 0.001);
+                lowp float edge = clamp(dot(ndc, ndc) * 0.42, 0.0, 0.72);
+                col *= (1.0 - edge * 0.55);
+                col = mix(col, vec3(0.72, 0.06, 0.06), edge * uDanger * 0.85);
+                gl_FragColor = vec4(col, tex.a);
             }
         """
     }

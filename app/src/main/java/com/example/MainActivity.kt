@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -82,6 +83,20 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                LaunchedEffect(state.graphicsQuality) {
+                    val view = glSurfaceView ?: return@LaunchedEffect
+                    view.post {
+                        val w = view.width
+                        val h = view.height
+                        if (w > 0 && h > 0) {
+                            val maxW = state.graphicsQuality.maxWidthPx
+                            val targetW = w.coerceAtMost(maxW)
+                            val targetH = ((targetW.toFloat() / w) * h).toInt().coerceAtLeast(320)
+                            view.holder.setFixedSize(targetW, targetH)
+                        }
+                    }
+                }
+
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Hardware-accelerated OpenGL ES 2.0 3D Backrooms Viewport
                     AndroidView(
@@ -93,13 +108,13 @@ class MainActivity : ComponentActivity() {
                                 preserveEGLContextOnPause = true
                                 setRenderer(renderer)
                                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                                // Scale backing buffer modestly on high-res phones so low-end GPUs stay smooth
                                 post {
                                     val w = width
                                     val h = height
-                                    if (w > 1280 && h > 0) {
-                                        val targetW = (w * 0.72f).toInt().coerceAtLeast(960)
-                                        val targetH = ((targetW.toFloat() / w) * h).toInt().coerceAtLeast(540)
+                                    if (w > 0 && h > 0) {
+                                        val maxW = viewModel.engine.graphicsQuality.maxWidthPx
+                                        val targetW = w.coerceAtMost(maxW)
+                                        val targetH = ((targetW.toFloat() / w) * h).toInt().coerceAtLeast(320)
                                         holder.setFixedSize(targetW, targetH)
                                     }
                                 }
@@ -138,6 +153,7 @@ class MainActivity : ComponentActivity() {
                             onRestart = { viewModel.startGame() },
                             onToggleMute = { viewModel.toggleMute() },
                             onSensitivityChange = { viewModel.setSensitivity(it) },
+                            onGraphicsQualityChange = { viewModel.setGraphicsQuality(it) },
                             onMenu = { viewModel.returnToMenu() },
                         )
 

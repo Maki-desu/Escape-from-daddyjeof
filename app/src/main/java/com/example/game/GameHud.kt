@@ -52,11 +52,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -99,53 +102,17 @@ fun GameHudOverlay(
     onToggleMute: () -> Unit,
     onToggleFlashlight: () -> Unit,
 ) {
-    val danger = state.jeofDangerLevel
     val haptics = LocalHapticFeedback.current
     var hasDraggedLook by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Atmospheric VHS Vignette & proximity danger pulse
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.Black.copy(alpha = 0.24f + danger * 0.22f),
-                        if (danger > 0.2f) {
-                            DangerCrimson.copy(alpha = (danger - 0.2f) * 0.56f)
-                        } else {
-                            Color.Black.copy(alpha = 0.45f)
-                        },
-                    ),
-                    center = Offset(w * 0.5f, h * 0.5f),
-                    radius = w * 0.65f,
-                ),
-            )
-            if (danger > 0.35f) {
-                val lineAlpha = (danger - 0.35f) * 0.22f
-                var y = 0f
-                while (y < h) {
-                    drawLine(
-                        color = Color.Black.copy(alpha = lineAlpha),
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 2f,
-                    )
-                    y += 14f
-                }
-            }
-            // Crisp center reticle
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            drawCircle(
-                color = BackroomsInk.copy(alpha = 0.55f),
-                radius = 3.dp.toPx(),
-                center = Offset(cx, cy),
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
-        }
+        // 1. Minimal center reticle dot (vignette & danger pulse now run inside the GL shader for zero overdraw!)
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .align(Alignment.Center)
+                .border(1.5.dp, BackroomsInk.copy(alpha = 0.55f), CircleShape),
+        )
 
         // 2. Full Right-Side Multi-Touch Camera Look Pad (consumes drag cleanly, independent of joystick)
         val lookCd = stringResource(R.string.cd_look_pad)
@@ -769,6 +736,42 @@ private fun BackroomsRadar(
 ) {
     val radarSize = 100.dp
     val conePath = remember { Path() }
+    val mazeBitmap = remember(maze.cols, maze.rows) {
+        Bitmap.createBitmap(maze.cols, maze.rows, Bitmap.Config.ARGB_8888)
+    }
+    val pixels = remember(maze.cols, maze.rows) { IntArray(maze.cols * maze.rows) }
+    val radarCacheKey = remember(state.mazeSeed, state.exitUnlocked, state.exploredMask) {
+        val m = state.exploredMask
+        var h = (if (state.exitUnlocked) 1 else 0) + state.mazeSeed.toInt()
+        for (i in m.indices) h = 31 * h + m[i].hashCode()
+        h
+    }
+    val radarImage = remember(radarCacheKey) {
+        val floorColor = android.graphics.Color.argb(42, 240, 212, 86)
+        val wallColor = android.graphics.Color.argb(115, 165, 154, 122)
+        val exitColor = if (state.exitUnlocked) {
+            android.graphics.Color.argb(255, 46, 242, 138)
+        } else {
+            android.graphics.Color.argb(205, 255, 58, 52)
+        }
+        val mask = state.exploredMask
+        for (r in 0 until maze.rows) {
+            val rowMask = if (r < mask.size) mask[r] else 0L
+            val rowOffset = r * maze.cols
+            for (c in 0 until maze.cols) {
+                val tile = maze.tileAt(c, r)
+                pixels[rowOffset + c] = when {
+                    tile == 3 -> exitColor
+                    (rowMask and (1L shl c)) == 0L -> 0
+                    tile == 0 -> floorColor
+                    else -> wallColor
+                }
+            }
+        }
+        mazeBitmap.setPixels(pixels, 0, maze.cols, 0, 0, maze.cols, maze.rows)
+        mazeBitmap.asImageBitmap()
+    }
+
     Surface(
         modifier = modifier
             .size(radarSize)
@@ -777,69 +780,43 @@ private fun BackroomsRadar(
         shape = RoundedCornerShape(6.dp),
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-            val cellW = size.width / maze.cols
-            val cellH = size.height / maze.rows
-            val mask = state.exploredMask
+            drawImage(
+                image = radarImage,
+                dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+                filterQuality = FilterQuality.None,
+            )
 
-            for (r in 0 until maze.rows) {
-                val rowMask = if (r < mask.size) mask[r] else 0L
-                for (c in 0 until maze.cols) {
-                    val explored = (rowMask and (1L shl c)) != 0L
-                    val tile = maze.tileAt(c, r)
-                    if (tile == 3) {
-                        drawRect(
-                            color = if (state.exitUnlocked) ExitEmerald else DangerCrimson.copy(alpha = 0.8f),
-                            topLeft = Offset(c * cellW, r * cellH),
-                            size = Size(cellW + 0.5f, cellH + 0.5f),
-                        )
-                    } else if (explored) {
-                        if (tile == 0) {
-                            drawRect(
-                                color = BackroomsYellowBright.copy(alpha = 0.16f),
-                                topLeft = Offset(c * cellW, r * cellH),
-                                size = Size(cellW + 0.5f, cellH + 0.5f),
-                            )
-                        } else {
-                            drawRect(
-                                color = BackroomsInkMuted.copy(alpha = 0.45f),
-                                topLeft = Offset(c * cellW, r * cellH),
-                                size = Size(cellW + 0.5f, cellH + 0.5f),
-                            )
-                        }
-                    }
-                }
-            }
+            val invWorldW = size.width / (maze.cols * maze.cellSize)
+            val invWorldH = size.height / (maze.rows * maze.cellSize)
 
             for (fuse in state.fuses) {
                 if (fuse.collected) continue
-                val fx = (fuse.x / (maze.cols * maze.cellSize)) * size.width
-                val fz = (fuse.z / (maze.rows * maze.cellSize)) * size.height
                 drawCircle(
                     color = FuseGold,
                     radius = 2.8.dp.toPx(),
-                    center = Offset(fx, fz),
+                    center = Offset(fuse.x * invWorldW, fuse.z * invWorldH),
                 )
             }
 
             for (blip in state.chasers) {
                 if (blip.distance < 21f || blip.seesPlayer) {
-                    val jx = (blip.x / (maze.cols * maze.cellSize)) * size.width
-                    val jz = (blip.z / (maze.rows * maze.cellSize)) * size.height
+                    val cx = blip.x * invWorldW
+                    val cz = blip.z * invWorldH
                     drawCircle(
                         color = DangerCrimson.copy(alpha = if (blip.seesPlayer) 0.45f else 0.28f),
                         radius = (if (blip.seesPlayer) 6.5.dp else 5.dp).toPx(),
-                        center = Offset(jx, jz),
+                        center = Offset(cx, cz),
                     )
                     drawCircle(
                         color = DangerCrimson,
                         radius = 2.8.dp.toPx(),
-                        center = Offset(jx, jz),
+                        center = Offset(cx, cz),
                     )
                 }
             }
 
-            val px = (state.playerX / (maze.cols * maze.cellSize)) * size.width
-            val pz = (state.playerZ / (maze.rows * maze.cellSize)) * size.height
+            val px = state.playerX * invWorldW
+            val pz = state.playerZ * invWorldH
             val yaw = state.playerYaw
             val fx = sin(yaw)
             val fz = -cos(yaw)

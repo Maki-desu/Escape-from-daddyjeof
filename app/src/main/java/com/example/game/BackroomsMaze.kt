@@ -342,18 +342,20 @@ class BackroomsMaze {
         )
     }
 
-    fun resolveCollision(
+    fun resolveCollisionInto(
         x: Float,
         z: Float,
         radius: Float,
         allowExitPass: Boolean,
-    ): Pair<Float, Float> {
+        out: FloatArray,
+    ) {
         var outX = x
         var outZ = z
         val minCol = (floor((outX - radius) / cellSize).toInt() - 1).coerceAtLeast(0)
         val maxCol = (floor((outX + radius) / cellSize).toInt() + 1).coerceAtMost(cols - 1)
         val minRow = (floor((outZ - radius) / cellSize).toInt() - 1).coerceAtLeast(0)
         val maxRow = (floor((outZ + radius) / cellSize).toInt() + 1).coerceAtMost(rows - 1)
+        val radiusSq = radius * radius
 
         repeat(2) {
             for (r in minRow..maxRow) {
@@ -369,7 +371,7 @@ class BackroomsMaze {
                     val dx = outX - closestX
                     val dz = outZ - closestZ
                     val distSq = dx * dx + dz * dz
-                    if (distSq < radius * radius) {
+                    if (distSq < radiusSq) {
                         val dist = kotlin.math.sqrt(distSq)
                         if (dist > 0.0001f) {
                             val push = radius - dist
@@ -391,7 +393,8 @@ class BackroomsMaze {
                 }
             }
         }
-        return outX to outZ
+        out[0] = outX
+        out[1] = outZ
     }
 
     fun hasLineOfSight(x1: Float, z1: Float, x2: Float, z2: Float): Boolean {

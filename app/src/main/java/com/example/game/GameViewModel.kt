@@ -26,9 +26,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val savedDiff = runCatching {
             Difficulty.valueOf(prefs.getString(KEY_DIFFICULTY, Difficulty.NORMAL.name) ?: Difficulty.NORMAL.name)
         }.getOrDefault(Difficulty.NORMAL)
+        val savedGfx = runCatching {
+            GraphicsQuality.valueOf(prefs.getString(KEY_GRAPHICS, GraphicsQuality.FAST.name) ?: GraphicsQuality.FAST.name)
+        }.getOrDefault(GraphicsQuality.FAST)
 
         engine.setMuted(savedMuted)
         engine.lookSensitivity = savedSens
+        engine.graphicsQuality = savedGfx
         engine.setDifficulty(savedDiff)
         engine.bestTimeSeconds = readBestTime(savedDiff)
         _hudState.value = engine.snapshotHud()
@@ -89,6 +93,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _hudState.value = engine.snapshotHud()
     }
 
+    fun setGraphicsQuality(quality: GraphicsQuality) {
+        engine.graphicsQuality = quality
+        prefs.edit().putString(KEY_GRAPHICS, quality.name).apply()
+        _hudState.value = engine.snapshotHud()
+    }
+
     fun toggleFlashlight() {
         engine.toggleFlashlight()
         _hudState.value = engine.snapshotHud()
@@ -122,5 +132,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_MUTED = "muted"
         private const val KEY_SENSITIVITY = "sensitivity"
         private const val KEY_DIFFICULTY = "difficulty"
+        private const val KEY_GRAPHICS = "graphics_quality"
     }
 }

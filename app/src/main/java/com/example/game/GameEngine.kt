@@ -30,7 +30,9 @@ class GameEngine(
     var soundMuted: Boolean = false
         private set
     var lookSensitivity: Float = 1.0f
+    var graphicsQuality: GraphicsQuality = GraphicsQuality.FAST
     var customJeofUri: Uri? = null
+    private val collisionOut = FloatArray(2)
 
     // Player physics & camera
     var playerX: Float = maze.cellCenterX(maze.playerSpawnCell.col)
@@ -343,9 +345,9 @@ class GameEngine(
             val sway = sin(menuOrbitTime * 0.45f + phaseOffset) * 1.4f
             agent.x = menuCenterX + fx * dist - fz * sway
             agent.z = menuCenterZ + fz * dist + fx * sway
-            val (rx, rz) = maze.resolveCollision(agent.x, agent.z, 0.45f, allowExitPass = false)
-            agent.x = rx
-            agent.z = rz
+            maze.resolveCollisionInto(agent.x, agent.z, 0.45f, allowExitPass = false, out = collisionOut)
+            agent.x = collisionOut[0]
+            agent.z = collisionOut[1]
             agent.distanceToPlayer = dist
         }
         // Avoid unused dt lint if needed
@@ -391,14 +393,15 @@ class GameEngine(
         val vx = (forwardX * moveY + rightX * moveX) * speed
         val vz = (forwardZ * moveY + rightZ * moveX) * speed
 
-        val (nx, nz) = maze.resolveCollision(
+        maze.resolveCollisionInto(
             x = playerX + vx * dt,
             z = playerZ + vz * dt,
             radius = 0.42f,
             allowExitPass = exitUnlocked,
+            out = collisionOut,
         )
-        playerX = nx
-        playerZ = nz
+        playerX = collisionOut[0]
+        playerZ = collisionOut[1]
         markExplored(playerX, playerZ)
 
         val actualSpeed = hypot(vx, vz)
@@ -562,9 +565,9 @@ class GameEngine(
             if (finalLen > 0.05f) {
                 val nx = agent.x + (dirX / finalLen) * moveSpeed * dt
                 val nz = agent.z + (dirZ / finalLen) * moveSpeed * dt
-                val (rx, rz) = maze.resolveCollision(nx, nz, radius = 0.45f, allowExitPass = false)
-                agent.x = rx
-                agent.z = rz
+                maze.resolveCollisionInto(nx, nz, radius = 0.45f, allowExitPass = false, out = collisionOut)
+                agent.x = collisionOut[0]
+                agent.z = collisionOut[1]
             }
 
             // Capture check -> record which exact entity caught you!
@@ -692,6 +695,7 @@ class GameEngine(
             closestCallMeters = closestCallMeters,
             soundMuted = soundMuted,
             lookSensitivity = lookSensitivity,
+            graphicsQuality = graphicsQuality,
             statusFlashText = statusFlashText,
             statusFlashIsPositive = statusFlashPositive,
             customJeofUri = customJeofUri,

@@ -423,6 +423,7 @@ fun PauseOverlay(
     onRestart: () -> Unit,
     onToggleMute: () -> Unit,
     onSensitivityChange: (Float) -> Unit,
+    onGraphicsQualityChange: (GraphicsQuality) -> Unit,
     onMenu: () -> Unit,
 ) {
     Box(
@@ -442,7 +443,7 @@ fun PauseOverlay(
             Column(
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = stringResource(R.string.label_paused),
@@ -476,6 +477,44 @@ fun PauseOverlay(
                             inactiveTrackColor = VhsBorder,
                         ),
                     )
+                }
+
+                // Graphics resolution preset (FAST is ideal for low-end devices)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "GFX",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BackroomsInkMuted,
+                    )
+                    GraphicsQuality.entries.forEach { preset ->
+                        val selected = state.graphicsQuality == preset
+                        Surface(
+                            color = if (selected) BackroomsYellowBright else BackroomsObsidian.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .border(
+                                    1.dp,
+                                    if (selected) BackroomsYellowBright else VhsBorder,
+                                    RoundedCornerShape(6.dp),
+                                )
+                                .clickable { onGraphicsQualityChange(preset) }
+                                .testTag("graphics_${preset.name.lowercase()}"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                    color = if (selected) BackroomsObsidian else BackroomsInk,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Button(
@@ -566,19 +605,11 @@ fun JumpscareOverlay(
                 .offset { IntOffset(shakeX.roundToInt(), shakeY.roundToInt()) }
                 .scale(zoom),
         )
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(DangerCrimson.copy(alpha = 0.28f))
-            var y = 0f
-            while (y < size.height) {
-                drawLine(
-                    color = Color.Black.copy(alpha = 0.35f),
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 3f,
-                )
-                y += 10f
-            }
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(DangerCrimson.copy(alpha = 0.28f)),
+        )
     }
 }
 
