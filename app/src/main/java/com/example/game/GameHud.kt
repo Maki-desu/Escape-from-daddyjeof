@@ -101,6 +101,7 @@ fun GameHudOverlay(
     onPause: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleFlashlight: () -> Unit,
+    topLeftExtra: (@Composable () -> Unit)? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     var hasDraggedLook by remember { mutableStateOf(false) }
@@ -181,12 +182,18 @@ fun GameHudOverlay(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            // Top-Left: Compact Sector Radar / Minimap
-            BackroomsRadar(
-                state = state,
-                maze = maze,
+            // Top-Left: Compact Sector Radar / Minimap + optional Multiplayer Voice Bar
+            Column(
                 modifier = Modifier.align(Alignment.TopStart),
-            )
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BackroomsRadar(
+                    state = state,
+                    maze = maze,
+                    engine = engine,
+                )
+                topLeftExtra?.invoke()
+            }
 
             // Top-Center: Objectives, Timer, & Alert Banner
             Column(
@@ -732,6 +739,7 @@ private fun SprintToggleButton(
 private fun BackroomsRadar(
     state: GameHudState,
     maze: BackroomsMaze,
+    engine: GameEngine,
     modifier: Modifier = Modifier,
 ) {
     val radarSize = 100.dp
@@ -811,6 +819,27 @@ private fun BackroomsRadar(
                         color = DangerCrimson,
                         radius = 2.8.dp.toPx(),
                         center = Offset(cx, cz),
+                    )
+                }
+            }
+
+            if (engine.multiplayerActive) {
+                val remotes = engine.getRemotePlayersSnapshot()
+                for (rp in remotes) {
+                    if (!rp.alive || rp.escaped) continue
+                    val rxPos = rp.x * invWorldW
+                    val rzPos = rp.z * invWorldH
+                    if (rp.speaking) {
+                        drawCircle(
+                            color = ExitEmerald.copy(alpha = 0.45f),
+                            radius = 6.5.dp.toPx(),
+                            center = Offset(rxPos, rzPos),
+                        )
+                    }
+                    drawCircle(
+                        color = Color(0xFF5CE1FF),
+                        radius = 2.8.dp.toPx(),
+                        center = Offset(rxPos, rzPos),
                     )
                 }
             }

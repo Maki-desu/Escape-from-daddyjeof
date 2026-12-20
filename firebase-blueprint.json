@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Online co-op multiplayer room metadata, shared maze seed, objectives, and host-synced chaser states.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "description": "5-character uppercase alphanumeric join code" },
+        "hostUid": { "type": "string", "description": "Firebase Auth UID of the room host" },
+        "status": { "type": "string", "enum": ["WAITING", "PLAYING", "ESCAPED", "ALL_CAUGHT"] },
+        "difficulty": { "type": "string", "enum": ["EASY", "NORMAL", "NIGHTMARE"] },
+        "mazeSeed": { "type": "integer", "description": "Deterministic seed for BackroomsMaze.regenerate" },
+        "maxPlayers": { "type": "integer", "description": "Maximum players per room (4)" },
+        "memberUids": { "type": "array", "items": { "type": "string" }, "description": "UIDs currently in the room (1..4)" },
+        "fusesCollectedMask": { "type": "integer", "description": "Bitmask of collected fuses (0..7)" },
+        "exitUnlocked": { "type": "boolean" },
+        "chasers": { "type": "array", "description": "Up to 5 host-authoritative chaser snapshots" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomCode", "hostUid", "status", "difficulty", "mazeSeed", "maxPlayers", "memberUids", "fusesCollectedMask", "exitUnlocked", "chasers", "createdAt", "updatedAt"]
+    },
+    "PlayerPresence": {
+      "title": "PlayerPresence",
+      "description": "Live position, selected animated character, speaking flag, and alive/escaped state for a player inside a room.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "characterId": { "type": "integer", "description": "Index 0..6 for the 7 animated player GIF characters" },
+        "x": { "type": "number" },
+        "z": { "type": "number" },
+        "yaw": { "type": "number" },
+        "alive": { "type": "boolean" },
+        "escaped": { "type": "boolean" },
+        "speaking": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "characterId", "x", "z", "yaw", "alive", "escaped", "speaking", "updatedAt"]
+    },
+    "VoicePacket": {
+      "title": "VoicePacket",
+      "description": "Latest compressed 8kHz mu-law microphone chunk for distance-faded proximity voice chat.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "seq": { "type": "integer" },
+        "pcmMulawB64": { "type": "string" },
+        "sampleRate": { "type": "integer" },
+        "x": { "type": "number" },
+        "z": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "seq", "pcmMulawB64", "sampleRate", "x", "z", "updatedAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": "Room",
+      "description": "Co-op multiplayer room keyed by 5-character join code"
+    },
+    "/rooms/{roomCode}/players/{uid}": {
+      "schema": "PlayerPresence",
+      "description": "Real-time player presence and character selection scoped to room members"
+    },
+    "/rooms/{roomCode}/voice/{uid}": {
+      "schema": "VoicePacket",
+      "description": "Latest proximity voice packet per speaking player scoped to room members"
+    }
+  }
+}

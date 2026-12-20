@@ -1,6 +1,9 @@
 package com.example.game
 
 import android.net.Uri
+import com.example.multiplayer.ChaserSyncDoc
+import com.example.multiplayer.PlayerPresenceDoc
+import com.example.multiplayer.RemotePlayerState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -117,6 +120,18 @@ class GameEngine(
     @Volatile var inputLookBackHeld: Boolean = false
     @Volatile private var pendingYawDelta: Float = 0f
     @Volatile private var pendingPitchDelta: Float = 0f
+
+    // Multiplayer co-op state (inactive in Solo mode)
+    @Volatile var multiplayerActive: Boolean = false
+        private set
+    @Volatile private var multiplayerIsHost: Boolean = false
+    @Volatile var spectatingMode: Boolean = false
+        private set
+    @Volatile private var spectateTargetUid: String? = null
+    private val remotePlayersMap = LinkedHashMap<String, RemotePlayerState>()
+    private val remoteChaserTargets = Array(ChaserRoster.ALL.size) { FloatArray(3) } // x, z, chasing(0/1)
+    private var hasRemoteChaserTargets = false
+    @Volatile private var hudRemoteSnapshot: List<RemotePlayerState> = emptyList()
 
     init {
         syncChasersToMazeSpawns()
@@ -318,17 +333,322 @@ class GameEngine(
                         statusFlashTimer -= dt
                         if (statusFlashTimer <= 0f) statusFlashText = null
                     }
-                    updatePlayer(dt)
-                    updateChasers(dt)
-                    updatePickupsAndExit()
+                    interpolateRemotePlayers(dt)
+                    if (spectatingMode) {
+                        // In spectator mode, only sync chasers visually & stay quiet
+                        if (multiplayerActive && !multiplayerIsHost) {
+                            interpolateRemoteChasers(dt)
+                        } else if (multiplayerActive && multiplayerIsHost) {
+                            updateChasersHostOrSolo(dt, allowLocalCapture = false)
+                        }
+                        audio.setBgmState(chase = false, masterGain = 0.35f)
+                    } else {
+                        updatePlayer(dt)
+                        if (multiplayerActive && !multiplayerIsHost) {
+                            interpolateRemoteChasers(dt)
+                            checkLocalClientCapture()
+                        } else {
+                            updateChasersHostOrSolo(dt, allowLocalCapture = true)
+                        }
+                        updatePickupsAndExit()
 
-                    if (jeofSeesPlayer) {
-                        chaseMusicHoldTimer = chaseMusicHoldSeconds
-                    } else if (chaseMusicHoldTimer > 0f) {
-                        chaseMusicHoldTimer = (chaseMusicHoldTimer - dt).coerceAtLeast(0f)
+                        if (jeofSeesPlayer) {
+                            chaseMusicHoldTimer = chaseMusicHoldSeconds
+                        } else if (chaseMusicHoldTimer > 0f) {
+                            chaseMusicHoldTimer = (chaseMusicHoldTimer - dt).coerceAtLeast(0f)
+                        }
+                        audio.setBgmState(chase = chaseMusicHoldTimer > 0f, masterGain = 1.0f)
                     }
-                    audio.setBgmState(chase = chaseMusicHoldTimer > 0f, masterGain = 1.0f)
                 }
+            }
+        }
+    }
+
+    fun startMultiplayerMatch(seed: Long, diff: Difficulty, isHost: Boolean) {
+        synchronized(lock) {
+            multiplayerActive = true
+            multiplayerIsHost = isHost
+            spectatingMode = false
+            hasRemoteChaserTargets = false
+            difficulty = diff
+            maze.regenerate(seed)
+            exitWorldX = maze.cellCenterX(maze.exitDoorCell.col)
+            exitWorldZ = maze.cellCenterZ(maze.exitDoorCell.row)
+
+            phase = GamePhase.PLAYING
+            elapsedSeconds = 0f
+            isNewBest = false
+            playerX = maze.cellCenterX(maze.playerSpawnCell.col)
+            playerZ = maze.cellCenterZ(maze.playerSpawnCell.row)
+            playerYaw = maze.playerSpawnYaw
+            playerPitch = 0f
+            headBobPhase = 0f
+            cameraShake = 0f
+            stamina = 1f
+            isSprinting = false
+            flashlightOn = true
+            isLookingBack = false
+            inputMoveX = 0f
+            inputMoveY = 0f
+            inputTurnDir = 0f
+            inputSprintToggled = false
+            inputLookBackHeld = false
+            pendingYawDelta = 0f
+            pendingPitchDelta = 0f
+
+            fuses = maze.createFuses()
+            fusesCollected = 0
+            exitUnlocked = false
+            exploredMask = LongArray(maze.rows)
+            markExplored(playerX, playerZ)
+
+            syncChasersToMazeSpawns()
+            caughtByProfile = ChaserRoster.ALL.first()
+            alertCooldown = 0f
+            closestCallMeters = 99f
+            jeofDistance = chasers.filter { it.active }.minOfOrNull { it.distanceToPlayer } ?: 99f
+            jeofDangerLevel = 0f
+            jeofSeesPlayer = false
+            chaseMusicHoldTimer = 0f
+            threatName = "JEOF"
+            statusFlashText = "CO-OP MATCH  •  ${diff.activeChasers} CHASERS"
+            statusFlashPositive = true
+            statusFlashTimer = 3.2f
+            stepAccum = 0f
+            hudDirty = true
+        }
+        audio.resetChaseTrackForNewRun()
+        audio.setBgmState(chase = false, masterGain = 1.0f)
+    }
+
+    fun setMultiplayerRole(isHost: Boolean) {
+        synchronized(lock) {
+            multiplayerIsHost = isHost
+        }
+    }
+
+    fun clearMultiplayerMode() {
+        synchronized(lock) {
+            multiplayerActive = false
+            multiplayerIsHost = false
+            spectatingMode = false
+            spectateTargetUid = null
+            hasRemoteChaserTargets = false
+            remotePlayersMap.clear()
+            hudRemoteSnapshot = emptyList()
+        }
+    }
+
+    fun enterSpectatorMode() {
+        synchronized(lock) {
+            spectatingMode = true
+            inputMoveX = 0f
+            inputMoveY = 0f
+            inputTurnDir = 0f
+            inputSprintToggled = false
+            inputLookBackHeld = false
+            jeofSeesPlayer = false
+            jeofDangerLevel = 0f
+            if (phase == GamePhase.CAUGHT || phase == GamePhase.ESCAPED) {
+                phase = GamePhase.PLAYING
+            }
+            hudDirty = true
+        }
+    }
+
+    fun setSpectatingTarget(uid: String?) {
+        spectateTargetUid = uid
+    }
+
+    fun updateRemotePlayers(docs: List<PlayerPresenceDoc>) {
+        synchronized(lock) {
+            val activeUids = HashSet<String>(docs.size)
+            for (d in docs) {
+                activeUids.add(d.uid)
+                val existing = remotePlayersMap[d.uid]
+                if (existing == null) {
+                    remotePlayersMap[d.uid] = RemotePlayerState(
+                        uid = d.uid,
+                        displayName = d.displayName,
+                        characterId = d.characterId.coerceIn(0, 6),
+                        x = d.x.toFloat(),
+                        z = d.z.toFloat(),
+                        targetX = d.x.toFloat(),
+                        targetZ = d.z.toFloat(),
+                        yaw = d.yaw.toFloat(),
+                        targetYaw = d.yaw.toFloat(),
+                        alive = d.alive,
+                        escaped = d.escaped,
+                        speaking = d.speaking,
+                    )
+                } else {
+                    existing.targetX = d.x.toFloat()
+                    existing.targetZ = d.z.toFloat()
+                    existing.targetYaw = d.yaw.toFloat()
+                    existing.alive = d.alive
+                    existing.escaped = d.escaped
+                    existing.speaking = d.speaking
+                    // Replace if name/character changed in lobby
+                    if (existing.characterId != d.characterId || existing.displayName != d.displayName) {
+                        remotePlayersMap[d.uid] = existing.copy(
+                            displayName = d.displayName,
+                            characterId = d.characterId.coerceIn(0, 6),
+                        )
+                    }
+                }
+            }
+            remotePlayersMap.keys.retainAll(activeUids)
+            hudRemoteSnapshot = remotePlayersMap.values.map { it.copy() }
+        }
+    }
+
+    fun getRemotePlayersSnapshot(): List<RemotePlayerState> = hudRemoteSnapshot
+
+    fun applyRemoteChasers(docs: List<ChaserSyncDoc>) {
+        synchronized(lock) {
+            for (d in docs) {
+                val idx = d.type
+                if (idx in remoteChaserTargets.indices) {
+                    remoteChaserTargets[idx][0] = d.x.toFloat()
+                    remoteChaserTargets[idx][1] = d.z.toFloat()
+                    remoteChaserTargets[idx][2] = if (d.chasing) 1f else 0f
+                }
+            }
+            hasRemoteChaserTargets = true
+        }
+    }
+
+    fun applyRemoteObjectives(fusesMask: Int, remoteExitOpen: Boolean) {
+        synchronized(lock) {
+            var changed = false
+            val updated = fuses.mapIndexed { idx, f ->
+                val remoteHas = (fusesMask and (1 shl idx)) != 0
+                if (remoteHas && !f.collected) {
+                    changed = true
+                    f.copy(collected = true)
+                } else {
+                    f
+                }
+            }
+            if (changed) {
+                fuses = updated
+                fusesCollected = updated.count { it.collected }
+                audio.playPickup()
+                statusFlashText = "SQUAD FUSE $fusesCollected / ${updated.size}"
+                statusFlashPositive = true
+                statusFlashTimer = 2.4f
+                hudDirty = true
+            }
+            if (remoteExitOpen && !exitUnlocked) {
+                exitUnlocked = true
+                audio.playExitUnlock()
+                statusFlashText = "EXIT UNLOCKED — RUN NORTH"
+                statusFlashPositive = true
+                statusFlashTimer = 4.0f
+                hudDirty = true
+            }
+        }
+    }
+
+    fun getCollectedFusesMask(): Int = synchronized(lock) {
+        var mask = 0
+        fuses.forEachIndexed { idx, f ->
+            if (f.collected) mask = mask or (1 shl idx)
+        }
+        mask
+    }
+
+    fun getChaserSyncSnapshot(): List<ChaserSyncDoc> = synchronized(lock) {
+        chasers.filter { it.active }.map { a ->
+            ChaserSyncDoc(
+                type = a.profile.id,
+                x = a.x.toDouble(),
+                z = a.z.toDouble(),
+                yaw = 0.0,
+                chasing = a.state == JeofState.CHASE,
+            )
+        }
+    }
+
+    /** Returns [x, z, yaw] of the spectated teammate if spectating an alive teammate, else null. */
+    fun getSpectatePoseInto(out: FloatArray): Boolean = synchronized(lock) {
+        if (!spectatingMode) return false
+        val target = remotePlayersMap[spectateTargetUid]?.takeIf { it.alive && !it.escaped }
+            ?: remotePlayersMap.values.firstOrNull { it.alive && !it.escaped }
+            ?: return false
+        out[0] = target.x
+        out[1] = target.z
+        out[2] = target.yaw
+        return true
+    }
+
+    private fun interpolateRemotePlayers(dt: Float) {
+        val alpha = (dt * 11f).coerceIn(0f, 1f)
+        var changed = false
+        for (p in remotePlayersMap.values) {
+            val dx = p.targetX - p.x
+            val dz = p.targetZ - p.z
+            if (abs(dx) > 6f || abs(dz) > 6f) {
+                p.x = p.targetX
+                p.z = p.targetZ
+            } else {
+                p.x += dx * alpha
+                p.z += dz * alpha
+            }
+            p.yaw += (p.targetYaw - p.yaw) * alpha
+            changed = true
+        }
+        if (changed) {
+            hudRemoteSnapshot = remotePlayersMap.values.map { it.copy() }
+        }
+    }
+
+    private fun interpolateRemoteChasers(dt: Float) {
+        if (!hasRemoteChaserTargets) return
+        val alpha = (dt * 9f).coerceIn(0f, 1f)
+        var nearestDist = 99f
+        var primaryThreat: ChaserAgent? = null
+        var anySees = false
+        for (agent in chasers) {
+            if (!agent.active) continue
+            val t = remoteChaserTargets[agent.profile.id]
+            val dx = t[0] - agent.x
+            val dz = t[1] - agent.z
+            if (abs(dx) > 8f || abs(dz) > 8f) {
+                agent.x = t[0]
+                agent.z = t[1]
+            } else {
+                agent.x += dx * alpha
+                agent.z += dz * alpha
+            }
+            val chasing = t[2] > 0.5f
+            agent.state = if (chasing) JeofState.CHASE else JeofState.PATROL
+            val d = hypot(playerX - agent.x, playerZ - agent.z)
+            agent.distanceToPlayer = d
+            agent.seesPlayer = chasing && d < difficulty.jeofSightRange * 0.9f
+            if (agent.seesPlayer) anySees = true
+            if (d < nearestDist) {
+                nearestDist = d
+                primaryThreat = agent
+            }
+        }
+        jeofDistance = nearestDist
+        jeofSeesPlayer = anySees
+        jeofDangerLevel = (1f - (nearestDist - 1.2f) / 14.5f).coerceIn(0f, 1f)
+        threatName = primaryThreat?.profile?.name ?: "JEOF"
+    }
+
+    private fun checkLocalClientCapture() {
+        for (agent in chasers) {
+            if (!agent.active) continue
+            if (agent.distanceToPlayer < 1.15f) {
+                caughtByProfile = agent.profile
+                phase = GamePhase.JUMPSCARE
+                jumpscareTimer = 0f
+                chaseMusicHoldTimer = 0f
+                hudDirty = true
+                audio.playJumpscare()
+                return
             }
         }
     }
@@ -427,7 +747,7 @@ class GameEngine(
         }
     }
 
-    private fun updateChasers(dt: Float) {
+    private fun updateChasersHostOrSolo(dt: Float, allowLocalCapture: Boolean) {
         if (alertCooldown > 0f) alertCooldown -= dt
 
         val playerCell = GridCell(maze.worldToCol(playerX), maze.worldToRow(playerZ))
@@ -571,7 +891,7 @@ class GameEngine(
             }
 
             // Capture check -> record which exact entity caught you!
-            if (dist < 1.15f) {
+            if (allowLocalCapture && dist < 1.15f) {
                 caughtByProfile = agent.profile
                 phase = GamePhase.JUMPSCARE
                 jumpscareTimer = 0f

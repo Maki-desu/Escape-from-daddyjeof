@@ -1,0 +1,194 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.matches('^[A-Z0-9]{5}$');
+    }
+
+    function isRoomMember(roomCode) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/rooms/$(roomCode))
+        && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids;
+    }
+
+    function isRoomMemberAfter(roomCode) {
+      return isSignedIn()
+        && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+        && request.auth.uid in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids;
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll([
+          'roomCode', 'hostUid', 'status', 'difficulty', 'mazeSeed',
+          'maxPlayers', 'memberUids', 'fusesCollectedMask', 'exitUnlocked',
+          'chasers', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode', 'hostUid', 'status', 'difficulty', 'mazeSeed',
+          'maxPlayers', 'memberUids', 'fusesCollectedMask', 'exitUnlocked',
+          'chasers', 'createdAt', 'updatedAt'
+        ])
+        && isValidRoomCode(data.roomCode)
+        && data.hostUid is string && data.hostUid.size() > 0 && data.hostUid.size() <= 128
+        && data.status in ['WAITING', 'PLAYING', 'ESCAPED', 'ALL_CAUGHT']
+        && data.difficulty in ['EASY', 'NORMAL', 'NIGHTMARE']
+        && data.mazeSeed is int
+        && data.maxPlayers == 4
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4
+        && data.fusesCollectedMask is int && data.fusesCollectedMask >= 0 && data.fusesCollectedMask <= 7
+        && data.exitUnlocked is bool
+        && data.chasers is list && data.chasers.size() <= 5
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isRoomJoin(inc, ext) {
+      return !(request.auth.uid in ext.memberUids)
+        && ext.status == 'WAITING'
+        && ext.memberUids.size() < 4
+        && inc.memberUids.size() == ext.memberUids.size() + 1
+        && request.auth.uid in inc.memberUids
+        && inc.memberUids.hasAll(ext.memberUids)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'updatedAt']);
+    }
+
+    function isHostUpdate(inc, ext) {
+      return request.auth.uid == ext.hostUid
+        && inc.hostUid in inc.memberUids
+        && inc.memberUids.size() <= 4
+        && inc.memberUids.size() >= 1;
+    }
+
+    function isMemberLeave(inc, ext) {
+      return request.auth.uid in ext.memberUids
+        && !(request.auth.uid in inc.memberUids)
+        && inc.memberUids.size() == ext.memberUids.size() - 1
+        && ext.memberUids.hasAll(inc.memberUids)
+        && (inc.hostUid == ext.hostUid || (request.auth.uid == ext.hostUid && inc.hostUid in inc.memberUids))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'hostUid', 'updatedAt']);
+    }
+
+    function isMemberObjectiveUpdate(inc, ext) {
+      return request.auth.uid in ext.memberUids
+        && ext.status == 'PLAYING'
+        && inc.status in ['PLAYING', 'ESCAPED', 'ALL_CAUGHT']
+        && inc.fusesCollectedMask >= ext.fusesCollectedMask
+        && inc.fusesCollectedMask <= 7
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fusesCollectedMask', 'exitUnlocked', 'status', 'updatedAt']);
+    }
+
+    function isValidPlayer(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'characterId', 'x', 'z', 'yaw',
+          'alive', 'escaped', 'speaking', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'characterId', 'x', 'z', 'yaw',
+          'alive', 'escaped', 'speaking', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24
+        && data.characterId is int && data.characterId >= 0 && data.characterId <= 6
+        && data.x is number && data.x >= -200 && data.x <= 200
+        && data.z is number && data.z >= -200 && data.z <= 200
+        && data.yaw is number && data.yaw >= -1000 && data.yaw <= 1000
+        && data.alive is bool
+        && data.escaped is bool
+        && data.speaking is bool
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVoice(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'seq', 'pcmMulawB64', 'sampleRate', 'x', 'z', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'seq', 'pcmMulawB64', 'sampleRate', 'x', 'z', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.seq is int && data.seq >= 0
+        && data.pcmMulawB64 is string && data.pcmMulawB64.size() <= 8192
+        && data.sampleRate == 8000
+        && data.x is number && data.x >= -200 && data.x <= 200
+        && data.z is number && data.z >= -200 && data.z <= 200
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming())
+        && incoming().roomCode == roomCode
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'WAITING'
+        && incoming().memberUids.size() == 1
+        && request.auth.uid in incoming().memberUids;
+
+      allow update: if isSignedIn()
+        && isValidRoom(incoming())
+        && incoming().roomCode == existing().roomCode
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().createdAt == existing().createdAt
+        && (
+          isRoomJoin(incoming(), existing())
+          || isHostUpdate(incoming(), existing())
+          || isMemberLeave(incoming(), existing())
+          || isMemberObjectiveUpdate(incoming(), existing())
+        );
+
+      allow delete: if isSignedIn()
+        && request.auth.uid in existing().memberUids
+        && (request.auth.uid == existing().hostUid || existing().memberUids.size() == 1);
+
+      match /players/{uid} {
+        allow get, list: if isRoomMember(roomCode);
+        allow create: if isRoomMemberAfter(roomCode)
+          && uid == request.auth.uid
+          && isValidPlayer(incoming(), uid);
+        allow update: if isRoomMember(roomCode)
+          && uid == request.auth.uid
+          && isValidPlayer(incoming(), uid)
+          && incoming().uid == existing().uid;
+        allow delete: if isSignedIn()
+          && (
+            uid == request.auth.uid
+            || (exists(/databases/$(database)/documents/rooms/$(roomCode))
+                && request.auth.uid == get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid)
+          );
+      }
+
+      match /voice/{uid} {
+        allow get, list: if isRoomMember(roomCode);
+        allow create: if isRoomMemberAfter(roomCode)
+          && uid == request.auth.uid
+          && isValidVoice(incoming(), uid);
+        allow update: if isRoomMember(roomCode)
+          && uid == request.auth.uid
+          && isValidVoice(incoming(), uid)
+          && incoming().uid == existing().uid;
+        allow delete: if isSignedIn() && uid == request.auth.uid;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

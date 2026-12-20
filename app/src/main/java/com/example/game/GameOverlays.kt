@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -124,6 +125,7 @@ private fun EntityPortrait(
 fun MenuOverlay(
     state: GameHudState,
     onPlay: () -> Unit,
+    onOpenMultiplayer: () -> Unit,
     onSelectDifficulty: (Difficulty) -> Unit,
     onToggleMute: () -> Unit,
     onSwapPhoto: () -> Unit,
@@ -284,7 +286,30 @@ fun MenuOverlay(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.action_play),
+                            text = "SOLO",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+
+                    Button(
+                        onClick = onOpenMultiplayer,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ExitEmerald,
+                            contentColor = BackroomsObsidian,
+                        ),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("multiplayer_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Groups,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "MULTIPLAYER",
                             style = MaterialTheme.typography.titleMedium,
                         )
                     }

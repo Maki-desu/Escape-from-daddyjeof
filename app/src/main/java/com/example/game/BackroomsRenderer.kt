@@ -2,11 +2,13 @@ package com.example.game
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
+import com.example.multiplayer.PlayerCharacterRoster
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -55,7 +57,9 @@ class BackroomsRenderer(
     private var texExitOpen = 0
     private var texFuse = 0
     private val texChasers = IntArray(ChaserRoster.ALL.size)
+    private val texPlayers = IntArray(PlayerCharacterRoster.ALL.size)
     private val singleIdScratch = IntArray(1)
+    private val spectatePoseScratch = FloatArray(3)
 
     private var builtMazeVersion = -1
 
@@ -142,6 +146,14 @@ class BackroomsRenderer(
         ChaserRoster.ALL.forEachIndexed { idx, profile ->
             val bmp = TextureGenerator.loadChaserBitmap(context, profile, engine.customJeofUri)
             texChasers[idx] = uploadTexture(bmp, repeat = false)
+        }
+
+        // Load all 7 animated player character sprite sheets (compact JPGs, zero GIF decode lag!)
+        PlayerCharacterRoster.ALL.forEachIndexed { idx, spec ->
+            val bmp = BitmapFactory.decodeResource(context.resources, spec.spriteSheetRes)
+            if (bmp != null) {
+                texPlayers[idx] = uploadTexture(bmp, repeat = false)
+            }
         }
 
         // Dynamic billboard VBO
@@ -231,6 +243,12 @@ class BackroomsRenderer(
             camZ = m.cellCenterZ(m.menuCamCell.row) + sin(timeSec * 0.28f) * 0.4f
             yaw = engine.getEffectiveYaw()
             pitch = 0.01f
+        } else if (engine.getSpectatePoseInto(spectatePoseScratch)) {
+            camX = spectatePoseScratch[0]
+            camY = 1.62f + sin(timeSec * 1.4f) * 0.02f
+            camZ = spectatePoseScratch[1]
+            yaw = spectatePoseScratch[2]
+            pitch = 0f
         } else {
             val shakeAmt = engine.cameraShake
             val sx = if (shakeAmt > 0f) sin(timeSec * 67f) * shakeAmt else 0f
@@ -366,6 +384,54 @@ class BackroomsRenderer(
             sortedChasers[i] = null
         }
 
+        // Animated multiplayer teammate billboards (all 7 user GIF sprite sheets!)
+        if (engine.multiplayerActive) {
+            val remotes = engine.getRemotePlayersSnapshot()
+            val animMs = (timeSec * 1000f).toLong()
+            val fogSq = fogRange * fogRange * 1.25f
+            for (i in remotes.indices) {
+                val rp = remotes[i]
+                if (!rp.alive || rp.escaped) continue
+                val dx = rp.x - camX
+                val dz = rp.z - camZ
+                val dSq = dx * dx + dz * dz
+                if (dSq < 0.36f || dSq > fogSq) continue // skip teammate whose eye we are spectating from
+
+                val spec = PlayerCharacterRoster.byId(rp.characterId)
+                val texId = texPlayers[spec.id]
+                if (texId == 0) continue
+                val frame = spec.frameIndexAt(animMs + i * 170L)
+                val col = frame % spec.cols
+                val row = frame / spec.cols
+                val u0 = col.toFloat() / spec.cols.toFloat()
+                val u1 = (col + 1).toFloat() / spec.cols.toFloat()
+                val v0 = row.toFloat() / spec.rows.toFloat()
+                val v1 = (row + 1).toFloat() / spec.rows.toFloat()
+
+                val talkPulse = if (rp.speaking) 0.09f + sin(timeSec * 16f) * 0.04f else 0f
+                val bob = sin(timeSec * 5.2f + i * 2.1f) * 0.05f
+                GLES20.glUniform1f(uLightFactorLoc, if (rp.speaking) 1.55f else 1.15f)
+                drawBillboardUv(
+                    bx = rp.x,
+                    by = 1.26f + bob,
+                    bz = rp.z,
+                    camX = camX,
+                    camZ = camZ,
+                    halfW = 0.72f + talkPulse,
+                    halfH = 0.88f + talkPulse,
+                    tilt = if (rp.speaking) sin(timeSec * 12f) * 0.04f else 0f,
+                    texId = texId,
+                    u0 = u0,
+                    u1 = u1,
+                    v0 = v0,
+                    v1 = v1,
+                    tintR = if (rp.speaking) 0.85f else 1f,
+                    tintG = 1f,
+                    tintB = if (rp.speaking) 0.90f else 1f,
+                )
+            }
+        }
+
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
     }
 
@@ -391,6 +457,25 @@ class BackroomsRenderer(
         texId: Int,
         tintG: Float,
         tintB: Float,
+    ) = drawBillboardUv(bx, by, bz, camX, camZ, halfW, halfH, tilt, texId, 0f, 1f, 0f, 1f, 1f, tintG, tintB)
+
+    private fun drawBillboardUv(
+        bx: Float,
+        by: Float,
+        bz: Float,
+        camX: Float,
+        camZ: Float,
+        halfW: Float,
+        halfH: Float,
+        tilt: Float,
+        texId: Int,
+        u0: Float,
+        u1: Float,
+        v0: Float,
+        v1: Float,
+        tintR: Float,
+        tintG: Float,
+        tintB: Float,
     ) {
         val dx = camX - bx
         val dz = camZ - bz
@@ -407,19 +492,19 @@ class BackroomsRenderer(
         val top = by + halfH
 
         val d = billboardData
-        writeVert(d, 0, lx, bot, lz, 0f, 1f, 1.0f)
-        writeVert(d, 6, rix, bot, riz, 1f, 1f, 1.0f)
-        writeVert(d, 12, rix + rx * topTilt, top, riz + rz * topTilt, 1f, 0f, 1.0f)
-        writeVert(d, 18, lx, bot, lz, 0f, 1f, 1.0f)
-        writeVert(d, 24, rix + rx * topTilt, top, riz + rz * topTilt, 1f, 0f, 1.0f)
-        writeVert(d, 30, lx + rx * topTilt, top, lz + rz * topTilt, 0f, 0f, 1.0f)
+        writeVert(d, 0, lx, bot, lz, u0, v1, 1.0f)
+        writeVert(d, 6, rix, bot, riz, u1, v1, 1.0f)
+        writeVert(d, 12, rix + rx * topTilt, top, riz + rz * topTilt, u1, v0, 1.0f)
+        writeVert(d, 18, lx, bot, lz, u0, v1, 1.0f)
+        writeVert(d, 24, rix + rx * topTilt, top, riz + rz * topTilt, u1, v0, 1.0f)
+        writeVert(d, 30, lx + rx * topTilt, top, lz + rz * topTilt, u0, v0, 1.0f)
 
         billboardBuf.position(0)
         billboardBuf.put(d)
         billboardBuf.position(0)
         GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, d.size * 4, billboardBuf)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-        GLES20.glUniform3f(uTintLoc, 1f, tintG, tintB)
+        GLES20.glUniform3f(uTintLoc, tintR, tintG, tintB)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
         GLES20.glUniform3f(uTintLoc, 1f, 1f, 1f)
     }
