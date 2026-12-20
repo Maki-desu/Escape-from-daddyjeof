@@ -1,0 +1,6 @@
+{
+  "name": "Escape from Jeof",
+  "description": "A tense 3D landscape Backrooms escape game where you collect keys and flee from Jeof through fluorescent yellow corridors.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
