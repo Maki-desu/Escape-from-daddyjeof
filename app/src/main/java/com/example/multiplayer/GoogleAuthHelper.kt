@@ -36,7 +36,8 @@ private fun resolveDefaultWebClientId(context: Context): String? {
 }
 
 suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
-    val existing = Firebase.auth.currentUser
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) return null
+    val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
     if (existing != null) return existing
 
     val activity = context.findActivity() ?: return null
@@ -79,6 +80,9 @@ suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
 }
 
 suspend fun signInWithGoogle(context: Context): Result<FirebaseUser> {
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+        return Result.failure(IllegalStateException("Online multiplayer isn't configured in this APK build (missing Firebase config)."))
+    }
     val activity = context.findActivity()
         ?: return Result.failure(IllegalStateException("Unable to open sign-in from current screen."))
     val webClientId = resolveDefaultWebClientId(context)

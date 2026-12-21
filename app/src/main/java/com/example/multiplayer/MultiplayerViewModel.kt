@@ -71,7 +71,17 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun openMultiplayer(activityContext: Context) {
-        val current = Firebase.auth.currentUser
+        if (com.google.firebase.FirebaseApp.getApps(activityContext).isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    screen = MultiplayerScreen.AUTH,
+                    authLoading = false,
+                    errorMessage = "Online multiplayer isn't configured in this APK build (missing Firebase config). You can still play Solo offline.",
+                )
+            }
+            return
+        }
+        val current = runCatching { Firebase.auth.currentUser }.getOrNull()
         if (current != null) {
             onUserReady(current.uid, current.displayName.orEmpty())
             return

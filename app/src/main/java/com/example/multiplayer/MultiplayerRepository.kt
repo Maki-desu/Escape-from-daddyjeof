@@ -18,12 +18,28 @@ import kotlinx.coroutines.tasks.await
 import kotlin.random.Random
 
 class MultiplayerRepository(context: Context) {
-    private val db: FirebaseFirestore =
-        FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+    private val appContext = context.applicationContext
+    private val databaseId: String = appContext.getString(R.string.firestore_database_id)
+    private var cachedDb: FirebaseFirestore? = null
 
-    private fun requireUid(): String =
-        Firebase.auth.currentUser?.uid
+    private fun requireDb(): FirebaseFirestore {
+        cachedDb?.let { return it }
+        if (com.google.firebase.FirebaseApp.getApps(appContext).isEmpty()) {
+            throw IllegalStateException("Online multiplayer requires Firebase config (app/google-services.json) in the build.")
+        }
+        return FirebaseFirestore.getInstance(databaseId).also { cachedDb = it }
+    }
+
+    private val db: FirebaseFirestore
+        get() = requireDb()
+
+    private fun requireUid(): String {
+        if (com.google.firebase.FirebaseApp.getApps(appContext).isEmpty()) {
+            throw IllegalStateException("Online multiplayer requires Firebase config (app/google-services.json) in the build.")
+        }
+        return Firebase.auth.currentUser?.uid
             ?: throw IllegalStateException("Please sign in with Google to play multiplayer.")
+    }
 
     private fun roomRef(code: String) = db.collection("rooms").document(code)
     private fun playerRef(code: String, uid: String) = roomRef(code).collection("players").document(uid)
