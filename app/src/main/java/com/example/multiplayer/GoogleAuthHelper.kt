@@ -11,7 +11,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -30,13 +29,18 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun resolveDefaultWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    if (resId == 0) return null
+    return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
+}
+
 suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
     val existing = Firebase.auth.currentUser
     if (existing != null) return existing
 
     val activity = context.findActivity() ?: return null
-    val webClientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
-        ?.takeIf { it.isNotBlank() } ?: return null
+    val webClientId = resolveDefaultWebClientId(context) ?: return null
 
     val credentialManager = CredentialManager.create(activity)
     val googleIdOption = GetGoogleIdOption.Builder()
@@ -77,8 +81,7 @@ suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
 suspend fun signInWithGoogle(context: Context): Result<FirebaseUser> {
     val activity = context.findActivity()
         ?: return Result.failure(IllegalStateException("Unable to open sign-in from current screen."))
-    val webClientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
-        ?.takeIf { it.isNotBlank() }
+    val webClientId = resolveDefaultWebClientId(context)
         ?: return Result.failure(IllegalStateException("Google Sign-In is not configured for this build."))
 
     val credentialManager = CredentialManager.create(activity)
