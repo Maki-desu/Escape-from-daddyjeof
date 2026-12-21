@@ -1,11 +1,8 @@
 package com.example.multiplayer
 
 import androidx.annotation.DrawableRes
-import androidx.annotation.Keep
 import com.example.R
 import com.example.game.Difficulty
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.IgnoreExtraProperties
 
 data class PlayerCharacterSpec(
     val id: Int,
@@ -112,8 +109,13 @@ enum class RoomStatus {
     }
 }
 
-@Keep
-@IgnoreExtraProperties
+enum class ConnectionState {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+    ERROR,
+}
+
 data class ChaserSyncDoc(
     val type: Int = 0,
     val x: Double = 0.0,
@@ -122,25 +124,18 @@ data class ChaserSyncDoc(
     val chasing: Boolean = false,
 )
 
-@Keep
-@IgnoreExtraProperties
-data class RoomDoc(
-    val roomCode: String = "",
-    val hostUid: String = "",
-    val status: String = RoomStatus.WAITING.name,
-    val difficulty: String = Difficulty.NORMAL.name,
-    val mazeSeed: Long = 0L,
-    val maxPlayers: Int = 4,
-    val memberUids: List<String> = emptyList(),
-    val fusesCollectedMask: Int = 0,
-    val exitUnlocked: Boolean = false,
-    val chasers: List<Map<String, Any>> = emptyList(),
-    val createdAt: Timestamp? = null,
-    val updatedAt: Timestamp? = null,
+data class RoomStatePayload(
+    val roomCode: String,
+    val hostUid: String,
+    val status: RoomStatus,
+    val difficulty: Difficulty,
+    val mazeSeed: Long,
+    val fusesCollectedMask: Int,
+    val exitUnlocked: Boolean,
+    val chasers: List<ChaserSyncDoc>,
+    val players: List<PlayerPresenceDoc>,
 )
 
-@Keep
-@IgnoreExtraProperties
 data class PlayerPresenceDoc(
     val uid: String = "",
     val displayName: String = "Runner",
@@ -151,11 +146,8 @@ data class PlayerPresenceDoc(
     val alive: Boolean = true,
     val escaped: Boolean = false,
     val speaking: Boolean = false,
-    val updatedAt: Timestamp? = null,
 )
 
-@Keep
-@IgnoreExtraProperties
 data class VoicePacketDoc(
     val uid: String = "",
     val seq: Int = 0,
@@ -163,7 +155,6 @@ data class VoicePacketDoc(
     val sampleRate: Int = 8000,
     val x: Double = 0.0,
     val z: Double = 0.0,
-    val updatedAt: Timestamp? = null,
 )
 
 data class RemotePlayerState(
@@ -191,7 +182,6 @@ data class NearbySpeakerInfo(
 
 enum class MultiplayerScreen {
     CLOSED,
-    AUTH,
     HUB,
     LOBBY,
     ACTIVE_MATCH,
@@ -200,10 +190,10 @@ enum class MultiplayerScreen {
 
 data class MultiplayerUiState(
     val screen: MultiplayerScreen = MultiplayerScreen.CLOSED,
-    val authLoading: Boolean = false,
+    val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
+    val serverUrl: String = DEFAULT_RENDER_SERVER_URL,
     val actionLoading: Boolean = false,
     val currentUid: String? = null,
-    val googleDisplayName: String = "",
     val nickname: String = "Runner",
     val selectedCharacterId: Int = 0,
     val roomCode: String = "",
@@ -212,7 +202,6 @@ data class MultiplayerUiState(
     val roomStatus: RoomStatus = RoomStatus.WAITING,
     val difficulty: Difficulty = Difficulty.NORMAL,
     val mazeSeed: Long = 0L,
-    val memberUids: List<String> = emptyList(),
     val players: List<PlayerPresenceDoc> = emptyList(),
     val localAlive: Boolean = true,
     val localEscaped: Boolean = false,
@@ -225,10 +214,14 @@ data class MultiplayerUiState(
     val errorMessage: String? = null,
     val infoMessage: String? = null,
 ) {
+    val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
     val isHost: Boolean get() = currentUid != null && currentUid == hostUid
-    val isSignedIn: Boolean get() = currentUid != null
     val spectatingPlayer: PlayerPresenceDoc?
-        get() = players.firstOrNull { it.uid == spectatingUid && it.alive && it.uid != currentUid }
+        get() = players.firstOrNull { it.uid == spectatingUid && it.alive && !it.escaped && it.uid != currentUid }
     val aliveTeammateCount: Int
         get() = players.count { it.alive && !it.escaped && it.uid != currentUid }
+
+    companion object {
+        const val DEFAULT_RENDER_SERVER_URL = "https://hutaotiktok-mja6.onrender.com"
+    }
 }

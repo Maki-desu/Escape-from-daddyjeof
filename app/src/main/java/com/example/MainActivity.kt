@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -34,7 +32,6 @@ import com.example.game.GameViewModel
 import com.example.game.JumpscareOverlay
 import com.example.game.MenuOverlay
 import com.example.game.PauseOverlay
-import com.example.multiplayer.MultiplayerAuthScreen
 import com.example.multiplayer.MultiplayerHubScreen
 import com.example.multiplayer.MultiplayerInGameVoiceBar
 import com.example.multiplayer.MultiplayerLobbyScreen
@@ -59,7 +56,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             EscapeFromJeofTheme {
-                val context = LocalContext.current
                 val state by viewModel.hudState.collectAsStateWithLifecycle()
                 val mpState by mpViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -98,7 +94,7 @@ class MainActivity : ComponentActivity() {
 
                 BackHandler(enabled = mpState.screen != MultiplayerScreen.CLOSED || state.phase != GamePhase.MENU) {
                     when (mpState.screen) {
-                        MultiplayerScreen.AUTH, MultiplayerScreen.HUB -> mpViewModel.closeMultiplayer()
+                        MultiplayerScreen.HUB -> mpViewModel.closeMultiplayer()
                         MultiplayerScreen.LOBBY, MultiplayerScreen.RESULTS -> mpViewModel.leaveRoom()
                         MultiplayerScreen.ACTIVE_MATCH -> {
                             when (state.phase) {
@@ -165,146 +161,135 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    if (mpState.screen == MultiplayerScreen.CLOSED) {
-                        // Offline Solo Experience (zero sign-in required!)
-                        when (state.phase) {
-                            GamePhase.MENU -> MenuOverlay(
-                                state = state,
-                                onPlay = { viewModel.startGame() },
-                                onOpenMultiplayer = { mpViewModel.openMultiplayer(context) },
-                                onSelectDifficulty = { viewModel.selectDifficulty(it) },
-                                onToggleMute = { viewModel.toggleMute() },
-                                onSwapPhoto = {
-                                    photoPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                },
-                                onShuffleMaze = { viewModel.shuffleMenuMaze() },
-                            )
-
-                            GamePhase.PLAYING -> GameHudOverlay(
-                                state = state,
-                                maze = viewModel.maze,
-                                engine = viewModel.engine,
-                                onPause = { viewModel.pauseGame() },
-                                onToggleMute = { viewModel.toggleMute() },
-                                onToggleFlashlight = { viewModel.toggleFlashlight() },
-                            )
-
-                            GamePhase.PAUSED -> PauseOverlay(
-                                state = state,
-                                onResume = { viewModel.resumeGame() },
-                                onRestart = { viewModel.startGame() },
-                                onToggleMute = { viewModel.toggleMute() },
-                                onSensitivityChange = { viewModel.setSensitivity(it) },
-                                onGraphicsQualityChange = { viewModel.setGraphicsQuality(it) },
-                                onMenu = { viewModel.returnToMenu() },
-                            )
-
-                            GamePhase.JUMPSCARE -> JumpscareOverlay(
-                                caughtBy = state.caughtByProfile,
-                                customUri = state.customJeofUri,
-                            )
-
-                            GamePhase.CAUGHT -> EndGameOverlay(
-                                state = state,
-                                escaped = false,
-                                onPlayAgain = { viewModel.startGame() },
-                                onMenu = { viewModel.returnToMenu() },
-                            )
-
-                            GamePhase.ESCAPED -> EndGameOverlay(
-                                state = state,
-                                escaped = true,
-                                onPlayAgain = { viewModel.startGame() },
-                                onMenu = { viewModel.returnToMenu() },
-                            )
-                        }
-                    } else if (mpState.screen == MultiplayerScreen.AUTH || mpState.currentUid == null) {
-                        MultiplayerAuthScreen(
-                            state = mpState,
-                            onSignIn = { mpViewModel.signIn(context) },
-                            onBack = { mpViewModel.closeMultiplayer() },
-                        )
-                    } else {
-                        // Keyed by authenticated UID so account switches cleanly reset state
-                        key(mpState.currentUid) {
-                            when (mpState.screen) {
-                                MultiplayerScreen.HUB -> MultiplayerHubScreen(
-                                    state = mpState,
-                                    onNicknameChange = { mpViewModel.updateNickname(it) },
-                                    onSelectCharacter = { mpViewModel.selectCharacter(it) },
-                                    onSelectDifficulty = { mpViewModel.selectLobbyDifficulty(it) },
-                                    onJoinCodeChange = { mpViewModel.updateJoinCodeInput(it) },
-                                    onCreateRoom = { mpViewModel.createRoom() },
-                                    onJoinRoom = { mpViewModel.joinRoom() },
-                                    onSignOut = { mpViewModel.signOut(context) },
-                                    onBack = { mpViewModel.closeMultiplayer() },
+                    when (mpState.screen) {
+                        MultiplayerScreen.CLOSED -> {
+                            when (state.phase) {
+                                GamePhase.MENU -> MenuOverlay(
+                                    state = state,
+                                    onPlay = { viewModel.startGame() },
+                                    onOpenMultiplayer = { mpViewModel.openMultiplayer() },
+                                    onSelectDifficulty = { viewModel.selectDifficulty(it) },
+                                    onToggleMute = { viewModel.toggleMute() },
+                                    onSwapPhoto = {
+                                        photoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    },
+                                    onShuffleMaze = { viewModel.shuffleMenuMaze() },
                                 )
 
-                                MultiplayerScreen.LOBBY -> MultiplayerLobbyScreen(
+                                GamePhase.PLAYING -> GameHudOverlay(
+                                    state = state,
+                                    maze = viewModel.maze,
+                                    engine = viewModel.engine,
+                                    onPause = { viewModel.pauseGame() },
+                                    onToggleMute = { viewModel.toggleMute() },
+                                    onToggleFlashlight = { viewModel.toggleFlashlight() },
+                                )
+
+                                GamePhase.PAUSED -> PauseOverlay(
+                                    state = state,
+                                    onResume = { viewModel.resumeGame() },
+                                    onRestart = { viewModel.startGame() },
+                                    onToggleMute = { viewModel.toggleMute() },
+                                    onSensitivityChange = { viewModel.setSensitivity(it) },
+                                    onGraphicsQualityChange = { viewModel.setGraphicsQuality(it) },
+                                    onMenu = { viewModel.returnToMenu() },
+                                )
+
+                                GamePhase.JUMPSCARE -> JumpscareOverlay(
+                                    caughtBy = state.caughtByProfile,
+                                    customUri = state.customJeofUri,
+                                )
+
+                                GamePhase.CAUGHT -> EndGameOverlay(
+                                    state = state,
+                                    escaped = false,
+                                    onPlayAgain = { viewModel.startGame() },
+                                    onMenu = { viewModel.returnToMenu() },
+                                )
+
+                                GamePhase.ESCAPED -> EndGameOverlay(
+                                    state = state,
+                                    escaped = true,
+                                    onPlayAgain = { viewModel.startGame() },
+                                    onMenu = { viewModel.returnToMenu() },
+                                )
+                            }
+                        }
+
+                        MultiplayerScreen.HUB -> MultiplayerHubScreen(
+                            state = mpState,
+                            onServerUrlChange = { mpViewModel.updateServerUrl(it) },
+                            onReconnect = { mpViewModel.connectToServer() },
+                            onNicknameChange = { mpViewModel.updateNickname(it) },
+                            onSelectCharacter = { mpViewModel.selectCharacter(it) },
+                            onSelectDifficulty = { mpViewModel.selectLobbyDifficulty(it) },
+                            onJoinCodeChange = { mpViewModel.updateJoinCodeInput(it) },
+                            onCreateRoom = { mpViewModel.createRoom() },
+                            onJoinRoom = { mpViewModel.joinRoom() },
+                            onBack = { mpViewModel.closeMultiplayer() },
+                        )
+
+                        MultiplayerScreen.LOBBY -> MultiplayerLobbyScreen(
+                            state = mpState,
+                            onSelectCharacter = { mpViewModel.selectCharacter(it) },
+                            onStartMatch = { mpViewModel.startMatch() },
+                            onToggleMic = onToggleMic,
+                            onToggleSpeaker = { mpViewModel.toggleSpeakerMute() },
+                            onLeave = { mpViewModel.leaveRoom() },
+                        )
+
+                        MultiplayerScreen.ACTIVE_MATCH -> {
+                            when {
+                                state.phase == GamePhase.JUMPSCARE -> JumpscareOverlay(
+                                    caughtBy = state.caughtByProfile,
+                                    customUri = state.customJeofUri,
+                                )
+
+                                viewModel.engine.spectatingMode ||
+                                    state.phase == GamePhase.CAUGHT ||
+                                    state.phase == GamePhase.ESCAPED -> SpectatorOverlay(
                                     state = mpState,
-                                    onSelectCharacter = { mpViewModel.selectCharacter(it) },
-                                    onStartMatch = { mpViewModel.startMatch() },
+                                    onCycleNext = { mpViewModel.cycleSpectateTarget() },
                                     onToggleMic = onToggleMic,
                                     onToggleSpeaker = { mpViewModel.toggleSpeakerMute() },
                                     onLeave = { mpViewModel.leaveRoom() },
                                 )
 
-                                MultiplayerScreen.ACTIVE_MATCH -> {
-                                    when {
-                                        state.phase == GamePhase.JUMPSCARE -> JumpscareOverlay(
-                                            caughtBy = state.caughtByProfile,
-                                            customUri = state.customJeofUri,
-                                        )
-
-                                        viewModel.engine.spectatingMode ||
-                                            state.phase == GamePhase.CAUGHT ||
-                                            state.phase == GamePhase.ESCAPED -> SpectatorOverlay(
-                                            state = mpState,
-                                            onCycleNext = { mpViewModel.cycleSpectateTarget() },
-                                            onToggleMic = onToggleMic,
-                                            onToggleSpeaker = { mpViewModel.toggleSpeakerMute() },
-                                            onLeave = { mpViewModel.leaveRoom() },
-                                        )
-
-                                        state.phase == GamePhase.PAUSED -> PauseOverlay(
-                                            state = state,
-                                            onResume = { viewModel.resumeGame() },
-                                            onRestart = { mpViewModel.leaveRoom() },
-                                            onToggleMute = { viewModel.toggleMute() },
-                                            onSensitivityChange = { viewModel.setSensitivity(it) },
-                                            onGraphicsQualityChange = { viewModel.setGraphicsQuality(it) },
-                                            onMenu = { mpViewModel.leaveRoom() },
-                                        )
-
-                                        else -> GameHudOverlay(
-                                            state = state,
-                                            maze = viewModel.maze,
-                                            engine = viewModel.engine,
-                                            onPause = { viewModel.pauseGame() },
-                                            onToggleMute = { viewModel.toggleMute() },
-                                            onToggleFlashlight = { viewModel.toggleFlashlight() },
-                                            topLeftExtra = {
-                                                MultiplayerInGameVoiceBar(
-                                                    state = mpState,
-                                                    onToggleMic = onToggleMic,
-                                                    onToggleSpeaker = { mpViewModel.toggleSpeakerMute() },
-                                                )
-                                            },
-                                        )
-                                    }
-                                }
-
-                                MultiplayerScreen.RESULTS -> MultiplayerResultsOverlay(
-                                    state = mpState,
-                                    onReturnToLobby = { mpViewModel.returnToLobby() },
-                                    onLeave = { mpViewModel.leaveRoom() },
+                                state.phase == GamePhase.PAUSED -> PauseOverlay(
+                                    state = state,
+                                    onResume = { viewModel.resumeGame() },
+                                    onRestart = { mpViewModel.leaveRoom() },
+                                    onToggleMute = { viewModel.toggleMute() },
+                                    onSensitivityChange = { viewModel.setSensitivity(it) },
+                                    onGraphicsQualityChange = { viewModel.setGraphicsQuality(it) },
+                                    onMenu = { mpViewModel.leaveRoom() },
                                 )
 
-                                else -> Unit
+                                else -> GameHudOverlay(
+                                    state = state,
+                                    maze = viewModel.maze,
+                                    engine = viewModel.engine,
+                                    onPause = { viewModel.pauseGame() },
+                                    onToggleMute = { viewModel.toggleMute() },
+                                    onToggleFlashlight = { viewModel.toggleFlashlight() },
+                                    topLeftExtra = {
+                                        MultiplayerInGameVoiceBar(
+                                            state = mpState,
+                                            onToggleMic = onToggleMic,
+                                            onToggleSpeaker = { mpViewModel.toggleSpeakerMute() },
+                                        )
+                                    },
+                                )
                             }
                         }
+
+                        MultiplayerScreen.RESULTS -> MultiplayerResultsOverlay(
+                            state = mpState,
+                            onReturnToLobby = { mpViewModel.returnToLobby() },
+                            onLeave = { mpViewModel.leaveRoom() },
+                        )
                     }
                 }
             }

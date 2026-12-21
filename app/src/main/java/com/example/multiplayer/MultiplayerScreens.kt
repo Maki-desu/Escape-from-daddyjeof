@@ -29,17 +29,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.HearingDisabled
-import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,7 +63,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -70,7 +70,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -137,130 +136,32 @@ fun AnimatedCharacterSprite(
 }
 
 @Composable
-fun MultiplayerAuthScreen(
-    state: MultiplayerUiState,
-    onSignIn: () -> Unit,
-    onBack: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    listOf(
-                        BackroomsSurfaceElevated.copy(alpha = 0.88f),
-                        BackroomsObsidian.copy(alpha = 0.94f),
-                    ),
-                ),
-            )
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(20.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .testTag("mp_auth_back_button"),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back to main menu",
-                tint = BackroomsYellowBright,
-            )
-        }
-
-        Surface(
-            color = BackroomsSurface.copy(alpha = 0.96f),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-                .widthIn(min = 320.dp, max = 440.dp)
-                .border(1.5.dp, BackroomsYellowBright.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Groups,
-                    contentDescription = null,
-                    tint = BackroomsYellowBright,
-                    modifier = Modifier.size(38.dp),
-                )
-                Text(
-                    text = "ONLINE CO-OP",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = BackroomsInk,
-                )
-                Text(
-                    text = "Sign in with Google to create or join 4-player rooms with proximity voice chat.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = BackroomsInkMuted,
-                    textAlign = TextAlign.Center,
-                )
-
-                state.errorMessage?.let { msg ->
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = DangerCrimson,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-
-                Button(
-                    onClick = onSignIn,
-                    enabled = !state.authLoading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BackroomsYellowBright,
-                        contentColor = BackroomsObsidian,
-                    ),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("mp_google_signin_button"),
-                ) {
-                    if (state.authLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = BackroomsObsidian,
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Icon(Icons.Filled.Login, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("SIGN IN WITH GOOGLE", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                ) {
-                    Text("BACK TO SOLO MENU", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun MultiplayerHubScreen(
     state: MultiplayerUiState,
+    onServerUrlChange: (String) -> Unit,
+    onReconnect: () -> Unit,
     onNicknameChange: (String) -> Unit,
     onSelectCharacter: (Int) -> Unit,
     onSelectDifficulty: (Difficulty) -> Unit,
     onJoinCodeChange: (String) -> Unit,
     onCreateRoom: () -> Unit,
     onJoinRoom: () -> Unit,
-    onSignOut: () -> Unit,
     onBack: () -> Unit,
 ) {
     val tickerMs = rememberSpriteTickerMs()
+    var showServerEditor by remember { mutableStateOf(false) }
+
+    val statusColor = when (state.connectionState) {
+        ConnectionState.CONNECTED -> ExitEmerald
+        ConnectionState.CONNECTING -> FuseGold
+        ConnectionState.ERROR, ConnectionState.DISCONNECTED -> DangerCrimson
+    }
+    val statusText = when (state.connectionState) {
+        ConnectionState.CONNECTED -> "ONLINE"
+        ConnectionState.CONNECTING -> "CONNECTING..."
+        ConnectionState.ERROR -> "OFFLINE"
+        ConnectionState.DISCONNECTED -> "OFFLINE"
+    }
 
     Box(
         modifier = Modifier
@@ -271,7 +172,7 @@ fun MultiplayerHubScreen(
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Top Header
             Row(
@@ -299,28 +200,111 @@ fun MultiplayerHubScreen(
                         color = BackroomsInk,
                     )
                     Surface(
-                        color = ExitEmerald.copy(alpha = 0.16f),
+                        color = statusColor.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.border(1.dp, ExitEmerald.copy(alpha = 0.6f), RoundedCornerShape(4.dp)),
+                        modifier = Modifier
+                            .border(1.dp, statusColor.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                            .clickable { onReconnect() }
+                            .testTag("mp_status_pill"),
                     ) {
-                        Text(
-                            text = "UP TO 4P • VOICE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ExitEmerald,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (state.connectionState == ConnectionState.CONNECTING) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    color = statusColor,
+                                    strokeWidth = 1.8.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (state.isConnected) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                                    contentDescription = statusText,
+                                    tint = statusColor,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = statusColor,
+                            )
+                        }
                     }
                 }
 
-                OutlinedButton(
-                    onClick = onSignOut,
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = { showServerEditor = !showServerEditor },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("mp_server_settings_button"),
+                    ) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Server URL", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("SERVER", style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (!state.isConnected) {
+                        IconButton(
+                            onClick = onReconnect,
+                            modifier = Modifier.testTag("mp_reconnect_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = "Reconnect to server",
+                                tint = BackroomsYellowBright,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showServerEditor) {
+                Surface(
+                    color = BackroomsSurfaceElevated,
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
-                        .height(48.dp)
-                        .testTag("mp_signout_button"),
+                        .fillMaxWidth()
+                        .border(1.dp, VhsBorder, RoundedCornerShape(6.dp)),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("SIGN OUT", style = MaterialTheme.typography.labelSmall)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = state.serverUrl,
+                            onValueChange = onServerUrlChange,
+                            singleLine = true,
+                            label = { Text("RENDER SERVER URL") },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = BackroomsYellowBright,
+                                unfocusedBorderColor = VhsBorder,
+                                focusedTextColor = BackroomsInk,
+                                unfocusedTextColor = BackroomsInk,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("mp_server_url_input"),
+                        )
+                        Button(
+                            onClick = {
+                                showServerEditor = false
+                                onReconnect()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BackroomsYellowBright,
+                                contentColor = BackroomsObsidian,
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("mp_server_connect_button"),
+                        ) {
+                            Text("CONNECT", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
             }
 
@@ -431,6 +415,8 @@ fun MultiplayerHubScreen(
                                 text = banner,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (state.errorMessage != null) DangerCrimson else ExitEmerald,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -449,7 +435,7 @@ fun MultiplayerHubScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "HOST NEW ROOM",
+                            text = "HOST NEW ROOM (UP TO 4P)",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = BackroomsYellowBright,
                         )
@@ -478,7 +464,7 @@ fun MultiplayerHubScreen(
 
                         Button(
                             onClick = onCreateRoom,
-                            enabled = !state.actionLoading,
+                            enabled = !state.actionLoading && state.isConnected,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = BackroomsYellowBright,
                                 contentColor = BackroomsObsidian,
@@ -527,7 +513,7 @@ fun MultiplayerHubScreen(
                             )
                             Button(
                                 onClick = onJoinRoom,
-                                enabled = !state.actionLoading && state.joinCodeInput.length == 5,
+                                enabled = !state.actionLoading && state.isConnected && state.joinCodeInput.length == 5,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = ExitEmerald,
                                     contentColor = BackroomsObsidian,
@@ -866,7 +852,6 @@ fun MultiplayerInGameVoiceBar(
             }
         }
 
-        // Proximity speaker distance badges
         state.nearbySpeakers.take(2).forEach { sp ->
             Surface(
                 color = ExitEmerald.copy(alpha = (0.14f + sp.gain * 0.22f).coerceIn(0.14f, 0.36f)),
